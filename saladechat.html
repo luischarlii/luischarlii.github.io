@@ -6,6 +6,9 @@
 <meta name="theme-color" content="#14110d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>LC Sala de Chat 2027</title>
+<link rel="icon" type="image/png" href="https://lc-sala-de-chat.paragugliar.workers.dev/favicon.png">
+<link rel="apple-touch-icon" href="https://lc-sala-de-chat.paragugliar.workers.dev/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="LC Chat">
 <style>
 :root{--ink:#14110d;--cream:#fff6e0;--gold:#e6c36a;--mu:#c9bb9a}
 *{box-sizing:border-box}
@@ -42,6 +45,8 @@ input::placeholder{color:#a99c80}
 #callbar{display:flex;gap:.4em;justify-content:center;padding:.3em}
 #hang{background:#c0392b;color:#fff;padding:.3em .8em}
 .dlb{display:block;background:none;color:inherit;opacity:.85;padding:.3em 0 0;font-size:.8em;font-weight:400;text-decoration:underline}
+#join{overflow-y:auto}
+#free{margin:0;font-size:.8em;color:var(--gold);text-align:center}
 .ic{background:rgba(255,246,224,.15);color:var(--cream);padding:.5em .6em}
 #typing{min-height:1.3em;padding:0 .8em;font-size:.8em;color:var(--mu)}
 #f{display:flex;gap:.5em;padding:.5em .6em calc(.6em + env(safe-area-inset-bottom))}
@@ -70,13 +75,14 @@ input::placeholder{color:#a99c80}
 </head>
 <body>
 <div id="stage">
-  <img src="portada.jpg" alt="Árbol de Navidad con el texto LC Sala de Chat 2027">
+  <img src="https://lc-sala-de-chat.paragugliar.workers.dev/portada.jpg" alt="Árbol de Navidad con el texto LC Sala de Chat 2027">
   <section id="panel">
     <div id="join">
       <p>Sala nueva: la primera persona define la contraseña (vacía = sala abierta). Sala existente: necesitas su contraseña.</p>
       <input id="name" placeholder="Tu nombre" maxlength="24" autocomplete="nickname">
       <input id="code" placeholder="Código de sala (ej. amigos)" maxlength="30" autocapitalize="none">
       <input id="pw" type="password" placeholder="Contraseña (opcional)" maxlength="40">
+      <p id="free">🎁 Servicio gratuito y sin fines de lucro.</p>
       <button id="go">Entrar a la sala</button>
       <div id="err"></div>
     </div>
@@ -230,7 +236,7 @@ function showTyping(){var n=Object.keys(typers);$("typing").textContent=n.length
 function connect(){
   if(ws){try{ws.onclose=null;ws.close()}catch(e){}}
   ws=new WebSocket(WS_URL+"?room="+encodeURIComponent(room));
-  ws.onopen=function(){retry=0;prevN=-1;ws.send(JSON.stringify({t:"hi",name:name,uid:uid,pw:pw,tok:tok,cid:cid}))};
+  ws.onopen=function(){retry=0;prevN=-1;ws.send(JSON.stringify({t:"hi",name:name,uid:uid,pw:pw,tok:tok,cid:cid,room:room}))};
   ws.onmessage=function(e){
     var d;try{d=JSON.parse(e.data)}catch(x){return}
     if(d.t==="deny"){denied=1;show(false);$("err").textContent="Contraseña incorrecta para esta sala.";return}
