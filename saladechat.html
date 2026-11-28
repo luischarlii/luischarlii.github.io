@@ -23,7 +23,7 @@ input::placeholder{color:#a99c80}
 #chat{display:none;flex:1;min-height:0;flex-direction:column}
 #bar{display:flex;align-items:center;gap:.5em;padding:.5em .7em;border-bottom:1px solid rgba(230,195,106,.35)}
 #bar b{flex:1;color:var(--gold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#bar small{color:var(--mu)}
+#bar small{color:var(--mu);cursor:pointer}
 #bar button{padding:.3em .6em;font-size:.85em}
 #msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:.6em;display:flex;flex-direction:column;gap:.35em}
 .m{max-width:85%;padding:.4em .7em;border-radius:1em;background:rgba(255,246,224,.13);align-self:flex-start;word-wrap:break-word;white-space:pre-wrap}
@@ -137,7 +137,7 @@ function fill(el,data){
   }else el.textContent="(archivo expirado)";
 }
 function sendMedia(kind,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"media",kind:kind,data:data}));else alert("Sin conexión. Intenta de nuevo.")}
-var local=null,peers={},inCall=false;
+var local=null,peers={},inCall=false,lastList=[];
 var ICE={iceServers:[{urls:"stun:stun.cloudflare.com:3478"},{urls:"stun:stun.l.google.com:19302"}]};
 function sigSend(to,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"sig",to:to,data:data}))}
 function tile(id,label,stream,mine){
@@ -221,7 +221,7 @@ function connect(){
     else if(d.t==="err")alert(d.text);
     else if(d.t==="media"){var sl=slots[d.id];if(sl){delete slots[d.id];fill(sl,d.data)}}
     else if(d.t==="msg")add(d);
-    else if(d.t==="n")$("online").textContent=d.n+" en línea";
+    else if(d.t==="n"){lastList=Array.isArray(d.list)?d.list:[];$("online").textContent=d.n+" en línea ▾"}
     else if(d.t==="typ"&&d.uid!==uid){typers[d.name]=1;showTyping();setTimeout(function(){delete typers[d.name];showTyping()},2000)}
   };
   ws.onclose=function(){
@@ -269,6 +269,10 @@ $("mic").onclick=function(){
     rec.start();rs=Date.now();
     rt=setInterval(function(){var n=Math.round((Date.now()-rs)/1000);$("mic").textContent="⏹ "+n+"s";if(n>=30)rec.stop()},500);
   }).catch(function(){alert("No se pudo usar el micrófono. Revisa el permiso en Ajustes.")});
+};
+$("online").onclick=function(){
+  if(!lastList.length)return;
+  alert("En línea ("+lastList.length+"):\n"+lastList.map(function(p){return "• "+String(p.name||"Anónimo")+(p.cid===cid?" (tú)":"")}).join("\n"));
 };
 $("callbtn").onclick=function(){if(inCall)leave(true);else joinCall()};
 $("hang").onclick=function(){leave(true)};
