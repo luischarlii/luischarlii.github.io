@@ -71,7 +71,7 @@ input::placeholder{color:#a99c80}
       <div id="err"></div>
     </div>
     <div id="chat">
-      <div id="bar"><b id="title"></b><small id="online"></small><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
+      <div id="bar"><b id="title"></b><small id="online"></small><button id="clrbtn" style="display:none" title="Vaciar sala">🧹</button><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
       <div id="msgs"></div>
       <div id="typing"></div>
       <form id="f"><button type="button" class="ic" id="picbtn" title="Foto">📷</button><button type="button" class="ic" id="mic" title="Nota de voz">🎤</button><input id="txt" placeholder="Escribe un mensaje…" maxlength="1000" autocomplete="off"><button>Enviar</button></form>
@@ -133,7 +133,8 @@ function connect(){
   ws.onmessage=function(e){
     var d;try{d=JSON.parse(e.data)}catch(x){return}
     if(d.t==="deny"){denied=1;show(false);$("err").textContent="Contraseña incorrecta para esta sala.";return}
-    if(d.t==="admin"){isAdmin=true;$("pwbtn").style.display="";[].forEach.call(document.querySelectorAll("#msgs .m"),function(el){if(!el.querySelector(".del"))addDel(el)})}
+    if(d.t==="admin"){isAdmin=true;$("pwbtn").style.display="";$("clrbtn").style.display="";[].forEach.call(document.querySelectorAll("#msgs .m"),function(el){if(!el.querySelector(".del"))addDel(el)})}
+    else if(d.t==="cleared"){$("msgs").textContent="";slots={}}
     else if(d.t==="del"){var q=document.querySelector('#msgs .m[data-ts="'+Number(d.ts)+'"]');if(q)q.remove()}
     else if(d.t==="pwok")alert("Contraseña de la sala actualizada.");
     else if(d.t==="hist"){$("msgs").textContent="";d.msgs.forEach(add)}
@@ -188,6 +189,7 @@ $("mic").onclick=function(){
     rt=setInterval(function(){var n=Math.round((Date.now()-rs)/1000);$("mic").textContent="⏹ "+n+"s";if(n>=30)rec.stop()},500);
   }).catch(function(){alert("No se pudo usar el micrófono. Revisa el permiso en Ajustes.")});
 };
+$("clrbtn").onclick=function(){if(confirm("¿Vaciar toda la sala? Se borran todos los mensajes, fotos y audios para todos.")&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"clear"}))};
 $("pwbtn").onclick=function(){
   var n=prompt("Nueva contraseña para esta sala (vacío = sala abierta):");
   if(n!==null&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"setpw",pw:n}));
