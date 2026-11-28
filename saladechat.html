@@ -33,6 +33,14 @@ input::placeholder{color:#a99c80}
 .m img{max-width:100%;max-height:45dvh;object-fit:contain;border-radius:.6em;display:block}.m audio{max-width:100%;height:2.2em}
 .del{background:none;color:inherit;opacity:.55;padding:0 .2em;font-size:.8em;font-weight:400}
 .m .x{text-align:right;line-height:1}
+#call{display:none;flex-direction:column;background:#000;border-bottom:1px solid rgba(230,195,106,.35)}
+#tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;max-height:34dvh;overflow:hidden}
+.tile{position:relative;aspect-ratio:4/3;background:#1b1712;overflow:hidden}
+.tile video{width:100%;height:100%;object-fit:cover;display:block}
+.tile.me video{transform:scaleX(-1)}
+.tile span{position:absolute;left:.3em;bottom:.2em;font-size:.7em;background:rgba(0,0,0,.55);padding:0 .35em;border-radius:.4em}
+#callbar{display:flex;gap:.4em;justify-content:center;padding:.3em}
+#hang{background:#c0392b;color:#fff;padding:.3em .8em}
 .ic{background:rgba(255,246,224,.15);color:var(--cream);padding:.5em .6em}
 #typing{min-height:1.3em;padding:0 .8em;font-size:.8em;color:var(--mu)}
 #f{display:flex;gap:.5em;padding:.5em .6em calc(.6em + env(safe-area-inset-bottom))}
@@ -72,7 +80,8 @@ input::placeholder{color:#a99c80}
       <div id="err"></div>
     </div>
     <div id="chat">
-      <div id="bar"><b id="title"></b><small id="online"></small><button id="clrbtn" style="display:none" title="Vaciar sala">🧹</button><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
+      <div id="bar"><b id="title"></b><small id="online"></small><button id="callbtn" class="ic" title="Videollamada">📹</button><button id="clrbtn" style="display:none" title="Vaciar sala">🧹</button><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
+      <div id="call"><div id="tiles"></div><div id="callbar"><button type="button" class="ic" id="mutebtn" title="Micrófono">🎙</button><button type="button" class="ic" id="camoff" title="Cámara">🎥</button><button type="button" id="hang">Salir</button></div></div>
       <div id="msgs"></div>
       <div id="typing"></div>
       <form id="f"><button type="button" class="ic" id="picbtn" title="Foto">📷</button><button type="button" class="ic" id="mic" title="Nota de voz">🎤</button><input id="txt" placeholder="Escribe un mensaje…" maxlength="1000" autocomplete="off"><button>Enviar</button></form>
@@ -88,6 +97,7 @@ var WS_URL = "wss://lc-sala-de-chat.paragugliar.workers.dev/ws";
 var $=function(i){return document.getElementById(i)};
 function st(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
 function clean(s){return (s||"").toLowerCase().replace(/[^a-z0-9-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,30)}
+var cid="c"+Math.random().toString(36).slice(2,10);
 var tok=st("c_tok");if(!tok){tok="t"+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);st("c_tok",tok)}
 var uid=st("c_uid");if(!uid){uid="u"+Math.random().toString(36).slice(2,10);st("c_uid",uid)}
 $("name").value=st("c_name")||"";$("code").value=clean(location.hash.slice(1))||st("c_room")||"";
@@ -127,10 +137,73 @@ function fill(el,data){
   }else el.textContent="(archivo expirado)";
 }
 function sendMedia(kind,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"media",kind:kind,data:data}));else alert("Sin conexión. Intenta de nuevo.")}
+var local=null,peers={},inCall=false;
+var ICE={iceServers:[{urls:"stun:stun.cloudflare.com:3478"},{urls:"stun:stun.l.google.com:19302"}]};
+function sigSend(to,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"sig",to:to,data:data}))}
+function tile(id,label,stream,mine){
+  var t=document.getElementById("t_"+id);
+  if(!t){
+    t=document.createElement("div");t.className="tile"+(mine?" me":"");t.id="t_"+id;
+    var v=document.createElement("video");v.autoplay=true;v.playsInline=true;v.setAttribute("playsinline","");if(mine)v.muted=true;
+    var n=document.createElement("span");n.textContent=label;
+    t.appendChild(v);t.appendChild(n);$("tiles").appendChild(t);
+  }
+  if(stream){var v2=t.querySelector("video");v2.srcObject=stream;var p=v2.play();if(p&&p.catch)p.catch(function(){})}
+}
+function mkPC(id,label){
+  var pc=new RTCPeerConnection(ICE),o={pc:pc,q:[],label:label};peers[id]=o;
+  local.getTracks().forEach(function(tr){pc.addTrack(tr,local)});
+  pc.onicecandidate=function(e){if(e.candidate)sigSend(id,{c:e.candidate})};
+  pc.ontrack=function(e){tile(id,label,e.streams[0],false)};
+  pc.onconnectionstatechange=function(){
+    if(pc.connectionState==="connected"){
+      pc.getSenders().forEach(function(s){
+        if(s.track&&s.track.kind==="video"){try{var p=s.getParameters();if(!p.encodings||!p.encodings.length)p.encodings=[{}];p.encodings[0].maxBitrate=150000;s.setParameters(p).catch(function(){})}catch(x){}}
+      });
+    }
+    if(pc.connectionState==="failed"){$("typing").textContent="No se pudo conectar el video con "+label+" (la red lo bloquea).";dropPeer(id)}
+  };
+  return o;
+}
+function dropPeer(id){
+  var o=peers[id];if(o){try{o.pc.close()}catch(e){}delete peers[id]}
+  var t=document.getElementById("t_"+id);if(t)t.remove();
+}
+function flush(o){while(o.q.length)o.pc.addIceCandidate(o.q.shift()).catch(function(){})}
+function onSig(d){
+  if(!inCall||!local)return;
+  var data=d.data||{},o=peers[d.from];
+  if(data.sdp){
+    if(data.sdp.type==="offer"){
+      if(o)dropPeer(d.from);
+      o=mkPC(d.from,String(d.name||"Alguien"));
+      o.pc.setRemoteDescription(data.sdp).then(function(){flush(o);return o.pc.createAnswer()})
+        .then(function(a){return o.pc.setLocalDescription(a)})
+        .then(function(){sigSend(d.from,{sdp:o.pc.localDescription})}).catch(function(){});
+    }else if(o){o.pc.setRemoteDescription(data.sdp).then(function(){flush(o)}).catch(function(){})}
+  }else if(data.c&&o){
+    if(o.pc.remoteDescription)o.pc.addIceCandidate(data.c).catch(function(){});else o.q.push(data.c);
+  }
+}
+function joinCall(){
+  if(!navigator.mediaDevices||!window.RTCPeerConnection)return alert("Tu navegador no permite videollamadas.");
+  navigator.mediaDevices.getUserMedia({video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:15},facingMode:"user"},audio:{echoCancellation:true,noiseSuppression:true}}).then(function(s){
+    if(!ws||ws.readyState!==1){s.getTracks().forEach(function(t){t.stop()});return alert("Sin conexión. Intenta de nuevo.")}
+    local=s;inCall=true;$("call").style.display="flex";tile("!yo",name,s,true);
+    $("mutebtn").textContent="🎙";$("camoff").textContent="🎥";
+    ws.send(JSON.stringify({t:"call-join"}));
+  }).catch(function(){alert("No se pudo usar la cámara o el micrófono. Revisa los permisos en Ajustes.")});
+}
+function leave(notify){
+  if(notify&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"call-leave"}));
+  Object.keys(peers).forEach(dropPeer);
+  if(local){local.getTracks().forEach(function(t){t.stop()});local=null}
+  inCall=false;$("tiles").textContent="";$("call").style.display="none";
+}
 function showTyping(){var n=Object.keys(typers);$("typing").textContent=n.length?n.join(", ")+(n.length>1?" están escribiendo…":" está escribiendo…"):""}
 function connect(){
   ws=new WebSocket(WS_URL+"?room="+encodeURIComponent(room));
-  ws.onopen=function(){retry=0;ws.send(JSON.stringify({t:"hi",name:name,uid:uid,pw:pw,tok:tok}))};
+  ws.onopen=function(){retry=0;ws.send(JSON.stringify({t:"hi",name:name,uid:uid,pw:pw,tok:tok,cid:cid}))};
   ws.onmessage=function(e){
     var d;try{d=JSON.parse(e.data)}catch(x){return}
     if(d.t==="deny"){denied=1;show(false);$("err").textContent="Contraseña incorrecta para esta sala.";return}
@@ -139,6 +212,12 @@ function connect(){
     else if(d.t==="del"){var q=document.querySelector('#msgs .m[data-ts="'+Number(d.ts)+'"]');if(q)q.remove()}
     else if(d.t==="pwok")alert("Contraseña de la sala actualizada.");
     else if(d.t==="hist"){$("msgs").textContent="";d.msgs.forEach(function(x){try{add(x)}catch(e){}})}
+    else if(d.t==="call-peers"){if(inCall&&Array.isArray(d.peers))d.peers.slice(0,5).forEach(function(p){
+      var o=mkPC(String(p.cid),String(p.name||"Alguien"));
+      o.pc.createOffer().then(function(x){return o.pc.setLocalDescription(x)}).then(function(){sigSend(String(p.cid),{sdp:o.pc.localDescription})}).catch(function(){})})}
+    else if(d.t==="call-full"){leave(false);alert("La videollamada está llena (máximo 6 personas).")}
+    else if(d.t==="call-left")dropPeer(String(d.cid));
+    else if(d.t==="sig")onSig(d);
     else if(d.t==="err")alert(d.text);
     else if(d.t==="media"){var sl=slots[d.id];if(sl){delete slots[d.id];fill(sl,d.data)}}
     else if(d.t==="msg")add(d);
@@ -146,6 +225,7 @@ function connect(){
     else if(d.t==="typ"&&d.uid!==uid){typers[d.name]=1;showTyping();setTimeout(function(){delete typers[d.name];showTyping()},2000)}
   };
   ws.onclose=function(){
+    leave(false);
     if(denied){denied=0;return}
     $("online").textContent="reconectando…";setTimeout(connect,Math.min(1000*(++retry),8000));
   };
@@ -190,6 +270,10 @@ $("mic").onclick=function(){
     rt=setInterval(function(){var n=Math.round((Date.now()-rs)/1000);$("mic").textContent="⏹ "+n+"s";if(n>=30)rec.stop()},500);
   }).catch(function(){alert("No se pudo usar el micrófono. Revisa el permiso en Ajustes.")});
 };
+$("callbtn").onclick=function(){if(inCall)leave(true);else joinCall()};
+$("hang").onclick=function(){leave(true)};
+$("mutebtn").onclick=function(){if(!local)return;var t=local.getAudioTracks()[0];if(t){t.enabled=!t.enabled;this.textContent=t.enabled?"🎙":"🔇"}};
+$("camoff").onclick=function(){if(!local)return;var t=local.getVideoTracks()[0];if(t){t.enabled=!t.enabled;this.textContent=t.enabled?"🎥":"🚫"}};
 $("clrbtn").onclick=function(){if(confirm("¿Vaciar toda la sala? Se borran todos los mensajes, fotos y audios para todos.")&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"clear"}))};
 $("pwbtn").onclick=function(){
   var n=prompt("Nueva contraseña para esta sala (vacío = sala abierta):");
