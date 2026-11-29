@@ -55,6 +55,22 @@ input::placeholder{color:#a99c80}
 #mapfoot p{margin:0;font-size:.8em;color:var(--mu)}
 .pinw{background:none;border:0}
 .pinc{width:34px;height:34px;border-radius:50%;background:#e6c36a;color:#2a1d05;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+#tv{display:none;position:relative;background:#000;border:5px solid #e6c36a;border-radius:10px;box-shadow:0 0 28px rgba(230,195,106,.45);z-index:2}
+#tv:before{content:"";position:absolute;left:10px;right:10px;top:-13px;height:14px;pointer-events:none;
+  background:radial-gradient(circle,#e63946 0 4px,transparent 5px) 0 0/36px 14px repeat-x,radial-gradient(circle,#2fa36b 0 4px,transparent 5px) 18px 0/36px 14px repeat-x}
+#tvplayer{aspect-ratio:16/9;width:100%;background:#000;position:relative}
+#tvplayer iframe,#tvplayer video{position:absolute;inset:0;width:100%;height:100%;border:0}
+#tvgo{display:none;position:absolute;left:0;right:0;top:0;aspect-ratio:16/9;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:3}
+#tvbar{display:flex;gap:.4em;align-items:center;padding:.3em .5em;background:#14110d;color:var(--mu);font-size:.8em}
+#tvinfo{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tvbar button{padding:.3em .6em;font-size:1em}
+@media(max-width:759px){body.tv #tv{display:block;flex:none;margin-top:12px}body.tv #stage img{height:8dvh}body.tv #stage:after{display:none}}
+@media(min-width:760px){
+  body.tv #stage{position:fixed;inset:0;width:auto}
+  body.tv #stage>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.4)}
+  body.tv #panel{position:fixed;left:auto;right:16px;top:16px;bottom:16px;width:min(380px,36vw);height:auto;font-size:15px}
+  body.tv #tv{position:absolute;left:3vw;top:50%;transform:translateY(-50%);width:min(calc(100vw - min(380px,36vw) - 3vw - 48px),calc((100dvh - 140px) * 16 / 9))}
+}
 .ic{background:rgba(255,246,224,.15);color:var(--cream);padding:.5em .6em}
 #typing{min-height:1.3em;padding:0 .8em;font-size:.8em;color:var(--mu)}
 #f{display:flex;gap:.5em;padding:.5em .6em calc(.6em + env(safe-area-inset-bottom))}
@@ -84,6 +100,11 @@ input::placeholder{color:#a99c80}
 <body>
 <div id="stage">
   <img onerror="this.onerror=null;this.src='portada.jpg'" src="https://lc-sala-de-chat.paragugliar.workers.dev/portada.jpg" alt="Árbol de Navidad con el texto LC Sala de Chat 2027">
+  <div id="tv">
+    <div id="tvplayer"></div>
+    <div id="tvgo"><button type="button" id="tvgobtn">▶ Toca para ver el video</button></div>
+    <div id="tvbar"><span id="tvinfo"></span><button type="button" id="tvmute" class="ic" title="Silenciar">🔊</button><button type="button" id="tvtake" class="ic" style="display:none">Tomar el control</button><button type="button" id="tvstop" class="ic" style="display:none">⏹ Cerrar</button></div>
+  </div>
   <section id="panel">
     <div id="join">
       <p>Sala nueva: la primera persona define la contraseña (vacía = sala abierta). Sala existente: necesitas su contraseña.</p>
@@ -95,7 +116,7 @@ input::placeholder{color:#a99c80}
       <div id="err"></div>
     </div>
     <div id="chat">
-      <div id="bar"><b id="title"></b><small id="online"></small><button id="mapbtn" class="ic" title="Mapa de la sala">📍</button><button id="bell" class="ic" title="Sonido">🔔</button><button id="callbtn" class="ic" title="Videollamada">📹</button><button id="clrbtn" style="display:none" title="Vaciar sala">🧹</button><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
+      <div id="bar"><b id="title"></b><small id="online"></small><button id="tvbtn" class="ic" title="Video compartido">📺</button><button id="mapbtn" class="ic" title="Mapa de la sala">📍</button><button id="bell" class="ic" title="Sonido">🔔</button><button id="callbtn" class="ic" title="Videollamada">📹</button><button id="clrbtn" style="display:none" title="Vaciar sala">🧹</button><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
       <div id="call"><div id="tiles"></div><div id="callbar"><button type="button" class="ic" id="mutebtn" title="Micrófono">🎙</button><button type="button" class="ic" id="camoff" title="Cámara">🎥</button><button type="button" id="hang">Salir</button></div></div>
       <div id="msgs"></div>
       <div id="typing"></div>
@@ -127,7 +148,8 @@ var uid=st("c_uid");if(!uid){uid="u"+Math.random().toString(36).slice(2,10);st("
 $("name").value=st("c_name")||"";$("code").value=clean(location.hash.slice(1))||st("c_room")||"";
 var ws,room,name,pw="",denied=0,typers={},tt,retry=0,slots={},isAdmin=false;
 
-function show(inChat){$("join").style.display=inChat?"none":"";$("chat").style.display=inChat?"flex":"none";document.body.className=inChat?"in":""}
+function show(inChat){if(!inChat){destroyTV();tv=null;showTV(false)}
+  $("join").style.display=inChat?"none":"";$("chat").style.display=inChat?"flex":"none";document.body.className=inChat?"in":""}
 
 $("go").onclick=function(){
   unlock();
@@ -163,6 +185,7 @@ function fill(el,data){
 }
 function sendMedia(kind,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"media",kind:kind,data:data}));else alert("Sin conexión. Intenta de nuevo.")}
 var local=null,peers={},inCall=false,lastList=[],prevN=-1;
+var tv=null,tvLoaded=null,yt=null,vid=null,tvStarted=false,tvTimer=null,tvLastT=-99,tvApplying=false,tvMuted=false,ytQueue=[];
 var locs=[],mapOpen=false,map=null,markers={},watchId=null,sharing=false,lastPos=null,lastKey=null;
 var ICE={iceServers:[{urls:"stun:stun.cloudflare.com:3478"},{urls:"stun:stun.l.google.com:19302"}]};
 function sigSend(to,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"sig",to:to,data:data}))}
@@ -298,6 +321,101 @@ function stopShare(notify){
   sharing=false;lastPos=null;lastKey=null;$("locbtn").textContent="Compartir mi ubicación";
   if(notify&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"loc-off"}));
 }
+function isHost(){return !!(tv&&(tv.host.cid===cid||isAdmin))}
+function showTV(on){document.body.classList.toggle("tv",!!on);$("tv").style.display=on?"block":"none"}
+function destroyTV(){
+  clearInterval(tvTimer);tvTimer=null;
+  if(yt){try{yt.destroy()}catch(e){}yt=null}
+  vid=null;$("tvplayer").textContent="";tvLoaded=null;$("tvgo").style.display="none";
+}
+function estTime(){return tv?(tv.playing?tv.time+(Date.now()-(tv.rx||Date.now()))/1000:tv.time):0}
+function tvInfo(){
+  if(!tv)return;
+  var present=lastList.some(function(p){return p.cid===tv.host.cid});
+  $("tvinfo").textContent="📺 Pone: "+tv.host.name+(isHost()?" (tú)":"");
+  $("tvstop").style.display=(isHost()||!present)?"":"none";
+  $("tvtake").style.display=(!isHost()&&!present)?"":"none";
+}
+function tvErr(m){$("tvinfo").textContent="⚠ "+m}
+function tvApply(s){
+  if(!s){destroyTV();tv=null;showTV(false);return}
+  s.rx=Date.now();tv=s;showTV(true);tvInfo();
+  var key=s.kind+":"+(s.id||s.url)+":"+(isHost()?"h":"v");
+  if(tvLoaded!==key){destroyTV();tvLoaded=key;tvCreate(s)}else tvSync(s.playing,s.time);
+}
+function curTime(){try{return yt&&yt.getCurrentTime?yt.getCurrentTime():(vid?vid.currentTime:null)}catch(e){return null}}
+function curPlaying(){try{return yt&&yt.getPlayerState?yt.getPlayerState()===1:(vid?!vid.paused:false)}catch(e){return false}}
+function hostSend(pl,t){if(isHost()&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"tv-ctl",playing:!!pl,time:t}))}
+function tvWatch(){
+  clearInterval(tvTimer);tvLastT=-99;var n=0;
+  tvTimer=setInterval(function(){
+    if(!tv)return;
+    var t=curTime(),pl=curPlaying();if(t==null)return;
+    if(isHost()){
+      n++;
+      var exp=pl?tvLastT+1:tvLastT;
+      if(tvLastT>=0&&Math.abs(t-exp)>2.5)hostSend(pl,t);
+      else if(n%5===0)hostSend(pl,t);
+    }
+    tvLastT=t;
+  },1000);
+}
+function tvCreate(s){
+  setTimeout(function(){if(tv&&s.playing&&!curPlaying())$("tvgo").style.display="flex"},2500);
+  if(s.kind==="yt")ytCreate(s);else fileCreate(s);
+}
+function loadYT(cb){
+  if(window.YT&&YT.Player)return cb();
+  ytQueue.push(cb);
+  if(document.getElementById("ytapi"))return;
+  window.onYouTubeIframeAPIReady=function(){var q=ytQueue;ytQueue=[];q.forEach(function(f){f()})};
+  var sc=document.createElement("script");sc.id="ytapi";sc.src="https://www.youtube.com/iframe_api";
+  sc.onerror=function(){tvErr("No se pudo cargar YouTube.")};document.head.appendChild(sc);
+}
+function ytCreate(s){
+  loadYT(function(){
+    if(!tv||tvLoaded===null)return;
+    var d=document.createElement("div");d.id="ytbox";$("tvplayer").appendChild(d);
+    var host=isHost();
+    yt=new YT.Player("ytbox",{videoId:s.id,
+      playerVars:{playsinline:1,rel:0,modestbranding:1,controls:host?1:0,disablekb:host?0:1,fs:host?1:0,start:Math.floor(estTime()),autoplay:s.playing?1:0},
+      events:{
+        onReady:function(){if(tvMuted)try{yt.mute()}catch(e){}tvWatch()},
+        onStateChange:function(e){
+          if(e.data===1){tvStarted=true;$("tvgo").style.display="none"}
+          if(isHost()&&!tvApplying&&(e.data===1||e.data===2||e.data===0))hostSend(e.data===1,yt.getCurrentTime());
+        },
+        onError:function(){tvErr("Este video no permite reproducirse aquí (el dueño lo bloqueó). Prueba con otro.")}
+      }});
+  });
+}
+function fileCreate(s){
+  var v=document.createElement("video");v.playsInline=true;v.setAttribute("playsinline","");
+  v.controls=isHost();v.preload="auto";v.muted=tvMuted;v.src=s.url;
+  $("tvplayer").appendChild(v);vid=v;
+  v.addEventListener("loadedmetadata",function(){try{v.currentTime=estTime()}catch(e){}if(tv&&tv.playing){var p=v.play();if(p&&p.catch)p.catch(function(){})}});
+  v.addEventListener("playing",function(){tvStarted=true;$("tvgo").style.display="none"});
+  v.addEventListener("error",function(){tvErr("No se pudo reproducir ese enlace. Verifica que sea un video público.")});
+  if(isHost())["play","pause","seeked"].forEach(function(ev){v.addEventListener(ev,function(){if(!tvApplying)hostSend(!v.paused,v.currentTime)})});
+  tvWatch();
+}
+function tvSync(pl,t){
+  if(!tv)return;
+  tv.playing=pl;tv.time=t;tv.rx=Date.now();
+  if(isHost())return;
+  tvApplying=true;
+  try{
+    if(yt&&yt.getCurrentTime){
+      if(Math.abs(yt.getCurrentTime()-t)>2.5)yt.seekTo(t,true);
+      var st=yt.getPlayerState();
+      if(pl&&st!==1&&tvStarted)yt.playVideo();else if(!pl&&st===1)yt.pauseVideo();
+    }else if(vid){
+      if(Math.abs(vid.currentTime-t)>2.5)vid.currentTime=t;
+      if(pl&&vid.paused&&tvStarted){var p=vid.play();if(p&&p.catch)p.catch(function(){})}else if(!pl&&!vid.paused)vid.pause();
+    }
+  }catch(e){}
+  setTimeout(function(){tvApplying=false},900);
+}
 function showTyping(){var n=Object.keys(typers);$("typing").textContent=n.length?n.join(", ")+(n.length>1?" están escribiendo…":" está escribiendo…"):""}
 function connect(){
   if(ws){try{ws.onclose=null;ws.close()}catch(e){}}
@@ -306,7 +424,7 @@ function connect(){
   ws.onmessage=function(e){
     var d;try{d=JSON.parse(e.data)}catch(x){return}
     if(d.t==="deny"){denied=1;show(false);$("err").textContent="Contraseña incorrecta para esta sala.";return}
-    if(d.t==="admin"){isAdmin=true;$("pwbtn").style.display="";$("clrbtn").style.display="";[].forEach.call(document.querySelectorAll("#msgs .m"),function(el){if(!el.querySelector(".del"))addDel(el)})}
+    if(d.t==="admin"){isAdmin=true;if(tv)tvApply(tv);$("pwbtn").style.display="";$("clrbtn").style.display="";[].forEach.call(document.querySelectorAll("#msgs .m"),function(el){if(!el.querySelector(".del"))addDel(el)})}
     else if(d.t==="cleared"){$("msgs").textContent="";slots={}}
     else if(d.t==="del"){var q=document.querySelector('#msgs .m[data-ts="'+Number(d.ts)+'"]');if(q)q.remove()}
     else if(d.t==="pwok")alert("Contraseña de la sala actualizada.");
@@ -320,8 +438,10 @@ function connect(){
     else if(d.t==="err")alert(d.text);
     else if(d.t==="media"){var sl=slots[d.id];if(sl){delete slots[d.id];fill(sl,d.data)}}
     else if(d.t==="msg"){add(d);if(d.uid!==uid)beep("msg")}
+    else if(d.t==="tv")tvApply(d.s);
+    else if(d.t==="tv-sync"){if(d.from!==cid)tvSync(!!d.playing,Number(d.time)||0)}
     else if(d.t==="locs"){locs=(Array.isArray(d.list)?d.list:[]).filter(function(p){return p&&typeof p.lat==="number"&&typeof p.lon==="number"&&isFinite(p.lat)&&isFinite(p.lon)});if(mapOpen)drawMap(false)}
-    else if(d.t==="n"){if(prevN<0&&sharing&&lastPos){lastKey=null;sendLoc(lastPos[0],lastPos[1])}if(prevN>=0&&d.n>prevN)beep("join");prevN=d.n;lastList=Array.isArray(d.list)?d.list:[];$("online").textContent=d.n+" en línea ▾"}
+    else if(d.t==="n"){if(prevN<0&&sharing&&lastPos){lastKey=null;sendLoc(lastPos[0],lastPos[1])}if(prevN>=0&&d.n>prevN)beep("join");prevN=d.n;lastList=Array.isArray(d.list)?d.list:[];if(tv)tvInfo();$("online").textContent=d.n+" en línea ▾"}
     else if(d.t==="typ"&&d.uid!==uid){typers[d.name]=1;showTyping();setTimeout(function(){delete typers[d.name];showTyping()},2000)}
   };
   ws.onclose=function(){
@@ -376,6 +496,20 @@ $("online").onclick=function(){
 };
 $("bell").textContent=mute?"🔕":"🔔";
 $("bell").onclick=function(){mute=!mute;st("c_mute",mute?"1":"0");this.textContent=mute?"🔕":"🔔";if(!mute){unlock();beep("msg")}};
+$("tvbtn").onclick=function(){
+  var u=prompt("Pega el enlace de YouTube o de un video (.mp4, .webm):");
+  if(u&&u.trim()&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"tv-load",url:u.trim()}));
+};
+$("tvstop").onclick=function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"tv-stop"}))};
+$("tvtake").onclick=function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"tv-take"}))};
+$("tvmute").onclick=function(){tvMuted=!tvMuted;this.textContent=tvMuted?"🔇":"🔊";try{if(yt)tvMuted?yt.mute():yt.unMute();if(vid)vid.muted=tvMuted}catch(e){}};
+$("tvgobtn").onclick=function(){
+  $("tvgo").style.display="none";tvStarted=true;
+  try{
+    if(yt&&yt.playVideo){yt.seekTo(estTime(),true);if(tv&&tv.playing)yt.playVideo()}
+    else if(vid){vid.currentTime=estTime();if(tv&&tv.playing){var p=vid.play();if(p&&p.catch)p.catch(function(){})}}
+  }catch(e){}
+};
 $("mapbtn").onclick=openMap;
 $("mapclose").onclick=function(){$("mapmodal").style.display="none";mapOpen=false};
 $("locbtn").onclick=function(){if(sharing)stopShare(true);else startShare()};
