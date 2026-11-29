@@ -47,6 +47,14 @@ input::placeholder{color:#a99c80}
 .dlb{display:block;background:none;color:inherit;opacity:.85;padding:.3em 0 0;font-size:.8em;font-weight:400;text-decoration:underline}
 #join{overflow-y:auto}
 #free{margin:0;font-size:.8em;color:var(--gold);text-align:center}
+#mapmodal{display:none;position:fixed;inset:0;z-index:40;background:#14110d;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#maphead{display:flex;align-items:center;gap:.6em;padding:.6em .8em;color:var(--gold)}
+#maphead b{flex:1}
+#map{flex:1;min-height:0;background:#222}
+#mapfoot{padding:.6em .8em calc(.8em + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:.5em}
+#mapfoot p{margin:0;font-size:.8em;color:var(--mu)}
+.pinw{background:none;border:0}
+.pinc{width:34px;height:34px;border-radius:50%;background:#e6c36a;color:#2a1d05;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
 .ic{background:rgba(255,246,224,.15);color:var(--cream);padding:.5em .6em}
 #typing{min-height:1.3em;padding:0 .8em;font-size:.8em;color:var(--mu)}
 #f{display:flex;gap:.5em;padding:.5em .6em calc(.6em + env(safe-area-inset-bottom))}
@@ -87,7 +95,7 @@ input::placeholder{color:#a99c80}
       <div id="err"></div>
     </div>
     <div id="chat">
-      <div id="bar"><b id="title"></b><small id="online"></small><button id="bell" class="ic" title="Sonido">🔔</button><button id="callbtn" class="ic" title="Videollamada">📹</button><button id="clrbtn" style="display:none" title="Vaciar sala">🧹</button><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
+      <div id="bar"><b id="title"></b><small id="online"></small><button id="mapbtn" class="ic" title="Mapa de la sala">📍</button><button id="bell" class="ic" title="Sonido">🔔</button><button id="callbtn" class="ic" title="Videollamada">📹</button><button id="clrbtn" style="display:none" title="Vaciar sala">🧹</button><button id="pwbtn" style="display:none">🔑</button><button id="share">Compartir</button></div>
       <div id="call"><div id="tiles"></div><div id="callbar"><button type="button" class="ic" id="mutebtn" title="Micrófono">🎙</button><button type="button" class="ic" id="camoff" title="Cámara">🎥</button><button type="button" id="hang">Salir</button></div></div>
       <div id="msgs"></div>
       <div id="typing"></div>
@@ -97,6 +105,15 @@ input::placeholder{color:#a99c80}
   </section>
 </div>
 
+<div id="mapmodal" role="dialog" aria-label="Mapa de la sala">
+  <div id="maphead"><b>📍 Mapa de la sala</b><button type="button" id="mapclose">Cerrar</button></div>
+  <div id="map"></div>
+  <div id="mapfoot">
+    <p id="mapstat"></p>
+    <p>Solo aparecen quienes deciden compartirla, con una ubicación aproximada (unos 100 m) y solo mientras tienen el chat abierto. No se guarda.</p>
+    <button type="button" id="locbtn">Compartir mi ubicación</button>
+  </div>
+</div>
 <script>
 (function(){
 var WS_URL="wss://lc-sala-de-chat.paragugliar.workers.dev/ws";
@@ -146,6 +163,7 @@ function fill(el,data){
 }
 function sendMedia(kind,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"media",kind:kind,data:data}));else alert("Sin conexión. Intenta de nuevo.")}
 var local=null,peers={},inCall=false,lastList=[],prevN=-1;
+var locs=[],mapOpen=false,map=null,markers={},watchId=null,sharing=false,lastPos=null,lastKey=null;
 var ICE={iceServers:[{urls:"stun:stun.cloudflare.com:3478"},{urls:"stun:stun.l.google.com:19302"}]};
 function sigSend(to,data){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"sig",to:to,data:data}))}
 function tile(id,label,stream,mine){
@@ -232,6 +250,54 @@ function addDl(el,data){
   b.onclick=function(){try{dl(data)}catch(e){alert("No se pudo descargar el archivo.")}};
   el.appendChild(b);
 }
+function loadLeaflet(cb){
+  if(window.L)return cb();
+  var l=document.createElement("link");l.rel="stylesheet";l.href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";document.head.appendChild(l);
+  var sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+  sc.onload=cb;sc.onerror=function(){alert("No se pudo cargar el mapa. Revisa tu conexión.")};document.head.appendChild(sc);
+}
+function openMap(){
+  $("mapmodal").style.display="flex";mapOpen=true;
+  loadLeaflet(function(){
+    if(!map){
+      map=L.map("map").setView([20,0],2);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"© OpenStreetMap"}).addTo(map);
+    }
+    setTimeout(function(){map.invalidateSize();drawMap(true)},60);
+  });
+}
+function drawMap(fit){
+  if(!map)return;
+  var ids={};
+  locs.forEach(function(p){
+    ids[p.cid]=1;var ll=[p.lat,p.lon],m=markers[p.cid];
+    if(!m){
+      var el=document.createElement("div");el.className="pinc";el.textContent=String(p.name||"?").charAt(0).toUpperCase();
+      var tip=document.createElement("span");tip.textContent=String(p.name||"Anónimo")+(p.cid===cid?" (tú)":"");
+      m=L.marker(ll,{icon:L.divIcon({className:"pinw",html:el,iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map);
+      m.bindTooltip(tip,{permanent:true,direction:"top",offset:[0,-18]});markers[p.cid]=m;fit=true;
+    }else m.setLatLng(ll);
+  });
+  Object.keys(markers).forEach(function(k){if(!ids[k]){map.removeLayer(markers[k]);delete markers[k]}});
+  $("mapstat").textContent=locs.length?(locs.length+(locs.length>1?" personas comparten su ubicación.":" persona comparte su ubicación.")):"Nadie está compartiendo su ubicación todavía.";
+  if(fit&&locs.length)map.fitBounds(L.latLngBounds(locs.map(function(p){return [p.lat,p.lon]})),{padding:[50,50],maxZoom:16});
+}
+function sendLoc(lat,lon){if(ws&&ws.readyState===1)ws.send(JSON.stringify({t:"loc",lat:lat,lon:lon}))}
+function startShare(){
+  if(!navigator.geolocation)return alert("Tu navegador no permite compartir la ubicación.");
+  if(!confirm("Se mostrará tu ubicación aproximada (unos 100 m) a todas las personas de esta sala, solo mientras tengas el chat abierto. No se guarda. ¿Compartirla?"))return;
+  sharing=true;lastKey=null;$("locbtn").textContent="Dejar de compartir mi ubicación";
+  watchId=navigator.geolocation.watchPosition(function(p){
+    lastPos=[p.coords.latitude,p.coords.longitude];
+    var k=lastPos[0].toFixed(3)+","+lastPos[1].toFixed(3);
+    if(k!==lastKey){lastKey=k;sendLoc(lastPos[0],lastPos[1])}
+  },function(){alert("No se pudo obtener tu ubicación. Revisa el permiso de ubicación en Ajustes.");stopShare(true)},{enableHighAccuracy:false,maximumAge:15000,timeout:30000});
+}
+function stopShare(notify){
+  if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null}
+  sharing=false;lastPos=null;lastKey=null;$("locbtn").textContent="Compartir mi ubicación";
+  if(notify&&ws&&ws.readyState===1)ws.send(JSON.stringify({t:"loc-off"}));
+}
 function showTyping(){var n=Object.keys(typers);$("typing").textContent=n.length?n.join(", ")+(n.length>1?" están escribiendo…":" está escribiendo…"):""}
 function connect(){
   if(ws){try{ws.onclose=null;ws.close()}catch(e){}}
@@ -254,11 +320,12 @@ function connect(){
     else if(d.t==="err")alert(d.text);
     else if(d.t==="media"){var sl=slots[d.id];if(sl){delete slots[d.id];fill(sl,d.data)}}
     else if(d.t==="msg"){add(d);if(d.uid!==uid)beep("msg")}
-    else if(d.t==="n"){if(prevN>=0&&d.n>prevN)beep("join");prevN=d.n;lastList=Array.isArray(d.list)?d.list:[];$("online").textContent=d.n+" en línea ▾"}
+    else if(d.t==="locs"){locs=(Array.isArray(d.list)?d.list:[]).filter(function(p){return p&&typeof p.lat==="number"&&typeof p.lon==="number"&&isFinite(p.lat)&&isFinite(p.lon)});if(mapOpen)drawMap(false)}
+    else if(d.t==="n"){if(prevN<0&&sharing&&lastPos){lastKey=null;sendLoc(lastPos[0],lastPos[1])}if(prevN>=0&&d.n>prevN)beep("join");prevN=d.n;lastList=Array.isArray(d.list)?d.list:[];$("online").textContent=d.n+" en línea ▾"}
     else if(d.t==="typ"&&d.uid!==uid){typers[d.name]=1;showTyping();setTimeout(function(){delete typers[d.name];showTyping()},2000)}
   };
   ws.onclose=function(){
-    leave(false);
+    leave(false);locs=[];if(mapOpen)drawMap(false);
     if(denied){denied=0;return}
     $("online").textContent="reconectando…";setTimeout(connect,Math.min(1000*(++retry),8000));
   };
@@ -309,6 +376,9 @@ $("online").onclick=function(){
 };
 $("bell").textContent=mute?"🔕":"🔔";
 $("bell").onclick=function(){mute=!mute;st("c_mute",mute?"1":"0");this.textContent=mute?"🔕":"🔔";if(!mute){unlock();beep("msg")}};
+$("mapbtn").onclick=openMap;
+$("mapclose").onclick=function(){$("mapmodal").style.display="none";mapOpen=false};
+$("locbtn").onclick=function(){if(sharing)stopShare(true);else startShare()};
 $("callbtn").onclick=function(){if(inCall)leave(true);else joinCall()};
 $("hang").onclick=function(){leave(true)};
 $("mutebtn").onclick=function(){if(!local)return;var t=local.getAudioTracks()[0];if(t){t.enabled=!t.enabled;this.textContent=t.enabled?"🎙":"🔇"}};
