@@ -423,6 +423,7 @@ function connect(){
   ws.onopen=function(){retry=0;prevN=-1;ws.send(JSON.stringify({t:"hi",name:name,uid:uid,pw:pw,tok:tok,cid:cid,room:room}))};
   ws.onmessage=function(e){
     var d;try{d=JSON.parse(e.data)}catch(x){return}
+    if(d.t==="closed"){denied=1;show(false);$("err").textContent="La sala fue cerrada por el administrador.";return}
     if(d.t==="deny"){denied=1;show(false);$("err").textContent="Contraseña incorrecta para esta sala.";return}
     if(d.t==="admin"){isAdmin=true;if(tv)tvApply(tv);$("pwbtn").style.display="";$("clrbtn").style.display="";[].forEach.call(document.querySelectorAll("#msgs .m"),function(el){if(!el.querySelector(".del"))addDel(el)})}
     else if(d.t==="cleared"){$("msgs").textContent="";slots={}}
